@@ -1,0 +1,31 @@
+.venv/
+.venv-cv4/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+clips/
+*.mp4
+.superpowers/
+
+# Kept on this PC only, never uploaded: device notes and helper scripts
+local/
+secrets/
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Build output (the .deb package for the Store)
+build/
+dist/
+*.deb
+
+# Safety net: real settings and state (the state file holds the bot token) live in
+# ~/.config/sentryzero/ on the device; a copy must never be committed from here
+config.toml
+state.json
+ui.json
+
+# Editor and Windows clutter
+.vscode/
+*.log
+Thumbs.db
+desktop.ini

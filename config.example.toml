@@ -1,0 +1,47 @@
+# SentryZero settings. Copy this file to ~/.config/sentryzero/config.toml and change what you need.
+# Every value shown is the default, so you can delete any line you don't change.
+
+# Where the app keeps its private state (bot token, paired chats, armed on/off).
+# state_path = "~/.config/sentryzero/state.json"
+
+[camera]
+device = 0          # 0 = first webcam. Can also be a video file path or stream URL in quotes.
+width = 1280        # recording width in pixels
+height = 720        # recording height in pixels
+fps = 15            # frames per second
+source = "auto"     # "auto" = CardputerZero camera if there is one, else webcam; or "picamera" / "opencv"
+flip = false        # true = turn the picture upside down (when the device is mounted upside down)
+min_fps = 5         # (CardputerZero) in the dark the camera may slow down to this to gather more light
+
+[recording]
+clips_dir = "~/Videos/SentryZero"   # where video clips and snapshots are saved
+pre_roll_s = 5                   # seconds of video kept from BEFORE the motion started
+post_roll_s = 10                 # keep recording this many seconds after motion stops
+max_clip_s = 60                  # longest single clip; longer events are split into several clips
+min_free_gb = 1                  # always leave this much free on the memory card (for the system)
+storage_limit_gb = 4             # most space SentryZero's clips may use; the oldest are deleted past it (Setup can change it)
+trigger = "motion"               # "person": record only while a person is in view (people on screens count too)
+record_when_disarmed = false     # true = still record clips while disarmed (no alerts)
+bitrate_kbps = 2000              # (CardputerZero) video quality; 2000 = about 15 MB per minute of clip
+
+[motion]
+analysis_width = 320    # motion is checked on a small copy of the frame (faster)
+analysis_height = 240
+threshold = 25          # how much a pixel must change (0-255) to count as "changed"
+min_area = 0.01         # at least 1% of the picture must change to count as motion
+max_area = 0.8          # if more than 80% changes at once (lights on/off), it's ignored
+warmup_frames = 10      # frames used to learn the empty scene at startup
+
+[person]
+model_path = "~/.cache/sentryzero/nanodet-plus-m-1.5x-416.onnx"  # person detection model
+confidence = 0.5        # 0-1: how sure the model must be that it sees a person
+check_interval_s = 1    # check for a person at most once per this many seconds during motion
+
+[alerts]
+cooldown_s = 60         # after an alert, wait this long before sending another one
+# The interval comes from the device's Setup > STILL-ALIVE MSG (saved in ui.json), also for
+# `sentryzero run`; the line below only documents the default.
+still_alive_min = 30    # update the pinned Telegram status this often, in minutes (0 = no status message)
+
+[power]
+low_battery_pct = 20    # (CardputerZero) send a warning when the battery drops below this
