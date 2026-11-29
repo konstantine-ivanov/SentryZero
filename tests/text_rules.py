@@ -61,6 +61,10 @@ def _is_toast(d: Drawn) -> bool:
     return d.anchor == "lm" and d.y == theme.TOAST_Y and d.x == 6
 
 
+def _is_overlay(d: Drawn) -> bool:
+    return d.anchor == "mm" and d.x == theme.W // 2 and d.y == theme.H // 2
+
+
 def assert_text_rules(drawn: list[Drawn]) -> None:
     for d in drawn:
         if d.size is None or d.size < theme.MIN_TEXT_PX:
@@ -77,6 +81,9 @@ def assert_text_rules(drawn: list[Drawn]) -> None:
             # the toast paints a black band over everything it meets
             shown = [e for e in shown
                      if not (text_box(e)[1] < theme.SOFT_TOP and text_box(e)[3] > theme.TOAST_Y - 8)]
+        if _is_overlay(d):
+            # the centred note darkens and covers the whole screen
+            shown = []
         shown.append(d)
 
     boxes = [(d, text_box(d)) for d in shown if d.text.strip()]

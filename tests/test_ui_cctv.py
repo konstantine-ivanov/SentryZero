@@ -675,3 +675,15 @@ def test_watch_obeys_the_phone_under_help(tmp_path):
 
 def test_problem_screen_help_is_getting_started():
     assert TelegramProblemScreen.help_topic == "start"
+
+
+def test_today_line_uses_singular_for_one(tmp_path):
+    s, ctx = screen(tmp_path)
+    s.on_key(K(keys.SOFT1))
+    for clips, alerts, want in ((1, 1, "TODAY 1 CLIP · 1 ALERT"), (2, 2, "TODAY 2 CLIPS · 2 ALERTS"),
+                                (0, 0, "TODAY 0 CLIPS · 0 ALERTS")):
+        ctx.cctv.status = lambda c=clips, a=alerts: ServiceStatus(True, ("14:33:05", "person"), c, a)
+        s.tick(1.0)
+        s.tick(3.0)
+        assert want in s.lines()
+        s.render(None)

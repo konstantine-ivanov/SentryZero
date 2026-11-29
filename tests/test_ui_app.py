@@ -1,8 +1,10 @@
 from ui_fakes import FakeKeyboard, FakeScreen, fake_ctx
 
+from PIL import Image
+
 from sentryzero.settings import Settings
 from sentryzero.ui import keys
-from sentryzero.ui.app import FAST_STOP_S, App, make_camera_factory, make_detector_factory
+from sentryzero.ui.app import CLOSING_TEXT, FAST_STOP_S, App, make_camera_factory, make_detector_factory
 from sentryzero.ui.display import MemoryDisplay
 from sentryzero.ui.keys import KeyEvent
 from sentryzero.ui.screen import EXIT, POP, STAY, push, replace
@@ -299,3 +301,343 @@ def test_a_covered_screen_error_is_only_logged():
         clock[0] += 1.0
         app.step()
     assert app.top is child and app.toast == ""
+
+
+# --- fn+J screenshots ---
+
+def _shot_app(tmp_path, root=None, shot_dir=None, events=None, monkeypatch=None):
+    if monkeypatch is not None:
+        monkeypatch.setattr("sentryzero.ui.app.time.strftime", lambda fmt: "20261129_120000")
+    root = root or FakeScreen()
+    if not hasattr(root, "keys_seen"):
+        root.keys_seen = []
+        root.on_key_fn = lambda e: root.keys_seen.append(e.key) or STAY
+    return App(fake_ctx(), root, MemoryDisplay(), FakeKeyboard(list(events or [])), status=lambda: None,
+               screenshot_dir=shot_dir if shot_dir is not None else tmp_path)
+
+
+def _press_shot(app):
+    app.keyboard.events.append(KeyEvent(keys.SCREENSHOT))
+    app.step()
+
+
+def test_screenshot_saves_the_shown_frame(tmp_path, monkeypatch):
+    from PIL import Image, ImageDraw
+
+    class Known(FakeScreen):
+        def render(self, status):
+            img = Image.new("RGB", (320, 170), (10, 20, 30))
+            ImageDraw.Draw(img).rectangle((5, 5, 50, 50), fill=(200, 100, 0))
+            return img
+
+    app = _shot_app(tmp_path, Known(), monkeypatch=monkeypatch)
+    app.step()
+    shown = app.display.frames[0]
+    _press_shot(app)
+    files = list(tmp_path.iterdir())
+    assert [f.name for f in files] == ["sentryzero_20261129_120000.png"]
+    saved = Image.open(files[0]).convert("RGB")
+    assert saved.size == (320, 170)
+    assert saved.tobytes() == shown.convert("RGB").tobytes()
+    assert app.overlay == "SCREENSHOT SAVED"
+
+
+def test_screenshot_key_never_reaches_the_screen(tmp_path, monkeypatch):
+    root = FakeScreen()
+    app = _shot_app(tmp_path, root, monkeypatch=monkeypatch)
+    app.step()
+    _press_shot(app)
+    assert root.keys_seen == []
+
+
+def test_two_screenshots_in_one_second_get_two_files(tmp_path, monkeypatch):
+    app = _shot_app(tmp_path, monkeypatch=monkeypatch)
+    app.step()
+    _press_shot(app)
+    _press_shot(app)
+    assert sorted(f.name for f in tmp_path.iterdir()) == [
+        "sentryzero_20261129_120000.png", "sentryzero_20261129_120000_2.png"]
+
+
+def test_screenshot_creates_the_folder(tmp_path, monkeypatch):
+    target = tmp_path / "a" / "b"
+    app = _shot_app(tmp_path, shot_dir=target, monkeypatch=monkeypatch)
+    app.step()
+    _press_shot(app)
+    assert (target / "sentryzero_20261129_120000.png").is_file()
+
+
+def test_screenshot_on_a_dark_screen_only_reaches_the_screen(tmp_path, monkeypatch):
+    root = FakeScreen()
+    root.wants_dark = True
+    app = _shot_app(tmp_path, root, monkeypatch=monkeypatch)
+    app.step()
+    _press_shot(app)
+    assert list(tmp_path.iterdir()) == []
+    assert root.keys_seen == [keys.SCREENSHOT]
+
+
+def test_screenshot_failure_shows_a_note(tmp_path, monkeypatch):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    app = _shot_app(tmp_path, shot_dir=blocker, monkeypatch=monkeypatch)
+    app.step()
+    _press_shot(app)
+    assert app.overlay == "SCREENSHOT FAILED"
+    assert app.step() is True
+
+
+def test_screenshot_saved_is_a_centred_overlay(tmp_path, monkeypatch, drawn_texts):
+    app = _shot_app(tmp_path, monkeypatch=monkeypatch)
+    app.step()
+    drawn_texts.clear()
+    _press_shot(app)
+    (note,) = [d for d in drawn_texts if d.text == "SCREENSHOT SAVED"]
+    assert (note.anchor, note.x, note.y) == ("mm", 160, 85)
+
+
+def test_screenshot_during_the_hint_is_clean(tmp_path, monkeypatch):
+    from sentryzero.ui.screens.menu import MenuScreen
+
+    now = [10.0]
+    monkeypatch.setattr("sentryzero.ui.app.time.strftime", lambda fmt: "20261129_120000")
+    ctx = fake_ctx(tmp_path / "ctx", clock=lambda: now[0])
+    app = App(ctx, MenuScreen(), MemoryDisplay(), FakeKeyboard([]), status=lambda: None,
+              clock=lambda: now[0], screenshot_dir=tmp_path / "shots")
+    clean = app.top.render(None).convert("RGB").tobytes()
+    app.keyboard.events.append(KeyEvent(keys.ESC))
+    app.step()
+    assert app.display.frames[-1].convert("RGB").tobytes() != clean      # darkened with the hint
+    _press_shot(app)
+    (png,) = (tmp_path / "shots").iterdir()
+    assert Image.open(png).convert("RGB").tobytes() == clean
+
+
+def test_second_screenshot_has_no_panel(tmp_path, monkeypatch):
+    app = _shot_app(tmp_path, monkeypatch=monkeypatch)
+    app.step()
+    clean = app.display.frames[0].convert("RGB").tobytes()
+    _press_shot(app)
+    _press_shot(app)
+    assert len(list(tmp_path.iterdir())) == 2
+    for f in tmp_path.iterdir():
+        assert Image.open(f).convert("RGB").tobytes() == clean
+
+
+def test_screenshot_note_goes_away_after_3_seconds(tmp_path, monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr("sentryzero.ui.app.time.strftime", lambda fmt: "20261129_120000")
+    app = App(fake_ctx(), FakeScreen(), MemoryDisplay(), FakeKeyboard([]), status=lambda: None,
+              clock=lambda: now[0], screenshot_dir=tmp_path)
+    app.step()
+    _press_shot(app)
+    assert app.overlay
+    now[0] = 3.5
+    app.step()
+    assert app.overlay == "" and len(app.display.frames) == 3
+
+
+def test_a_second_screenshot_has_no_toast_pixels(tmp_path, monkeypatch):
+    app = _shot_app(tmp_path, monkeypatch=monkeypatch)
+    app.step()
+    clean = app.display.frames[0].convert("RGB").tobytes()
+    _press_shot(app)
+    _press_shot(app)
+    assert app.display.frames[-1].convert("RGB").tobytes() != clean   # the toast is on screen
+    for f in tmp_path.iterdir():
+        assert Image.open(f).convert("RGB").tobytes() == clean
+
+
+def _run_with_handlers(monkeypatch, root, **kwargs):
+    import signal
+
+    handlers = {}
+    monkeypatch.setattr(signal, "signal", lambda signum, handler: handlers.__setitem__(signum, handler))
+    app = App(fake_ctx(), root, MemoryDisplay(), FakeKeyboard([]), status=lambda: None, **kwargs)
+    app.step()
+    real_step = app.step
+    monkeypatch.setattr(app, "step", lambda: False)
+    app.run()
+    monkeypatch.setattr(app, "step", real_step)
+    return app, handlers
+
+
+def test_stop_signal_arms_the_watchdog_once(monkeypatch):
+    import signal
+
+    from sentryzero.ui.app import STOP_WATCHDOG_S
+
+    calls = []
+    app, handlers = _run_with_handlers(monkeypatch, FakeScreen(), arm_watchdog=calls.append)
+    handlers[signal.SIGTERM](signal.SIGTERM, None)
+    handlers[signal.SIGTERM](signal.SIGTERM, None)
+    assert calls == [2.0] and STOP_WATCHDOG_S == 2.0
+
+
+def test_normal_exit_does_not_arm_the_watchdog():
+    calls = []
+    child = FakeScreen("child", on_key=lambda e: EXIT)
+    app = App(fake_ctx(), child, MemoryDisplay(), FakeKeyboard([KeyEvent(keys.ESC)]),
+              status=lambda: None, arm_watchdog=calls.append)
+    app.run()
+    assert calls == []
+
+
+def test_stop_logs_timings(caplog):
+    import logging
+
+    root = FakeScreen("root", on_key=lambda e: EXIT)
+    app = App(fake_ctx(), root, MemoryDisplay(), FakeKeyboard([KeyEvent(keys.OK)]), status=lambda: None)
+    with caplog.at_level(logging.INFO, logger="sentryzero.ui.app"):
+        app.run()
+    text = caplog.text
+    assert "Stopped FakeScreen in " in text and "Screens stopped in " in text
+
+
+def test_stop_signal_is_logged(monkeypatch, caplog):
+    import logging
+    import signal
+
+    app, handlers = _run_with_handlers(monkeypatch, FakeScreen(), arm_watchdog=lambda s: None)
+    handlers[signal.SIGTERM](signal.SIGTERM, None)
+    with caplog.at_level(logging.INFO, logger="sentryzero.ui.app"):
+        app.step()
+    assert "Stop signal SIGTERM received" in caplog.text
+
+
+def test_exit_names_live_non_daemon_threads():
+    import threading
+
+    from sentryzero.ui.app import exit_note
+
+    class T:
+        def __init__(self, name, daemon):
+            self.name, self.daemon = name, daemon
+
+        def is_alive(self):
+            return True
+
+    main = threading.main_thread()
+    threads = [main, T("poller", False), T("helper", True), T("uploader", False)]
+    assert exit_note(threads) == "Exiting; still running: poller, uploader"
+    assert exit_note([main, T("helper", True)]) == "Exiting; still running: nothing"
+
+
+# ---- the CLOSING... panel while the app stops ----
+
+class _LoggingDisplay(MemoryDisplay):
+    """A MemoryDisplay that also keeps the order of its calls; `fail_show` makes show() raise."""
+
+    def __init__(self, events):
+        super().__init__()
+        self.events = events
+        self.fail_show = False
+
+    def show(self, img):
+        if self.fail_show:
+            raise OSError("screen gone")
+        self.events.append("show")
+        super().show(img)
+
+    def set_backlight(self, on):
+        self.events.append(("backlight", on))
+        return super().set_backlight(on)
+
+
+class _OrderScreen(FakeScreen):
+    def __init__(self, events, **kwargs):
+        super().__init__(**kwargs)
+        self.events = events
+
+    def stop(self, fast):
+        self.events.append("stop")
+        super().stop(fast)
+
+
+def _closing_app(root=None, events=None, keyboard_events=()):
+    events = [] if events is None else events
+    root = root or _OrderScreen(events)
+    display = _LoggingDisplay(events)
+    return App(fake_ctx(), root, display, FakeKeyboard(list(keyboard_events)), status=lambda: None), events
+
+
+def test_stop_shows_closing_panel_first(drawn_texts):
+    app, events = _closing_app()
+    app.step()
+    shown_before = len(app.display.frames)
+    clean = app.display.frames[-1].convert("RGB").tobytes()
+    drawn_texts.clear()
+    app.request_stop(fast=True)
+    assert app.step() is False
+    (note,) = [d for d in drawn_texts if d.text == CLOSING_TEXT]
+    assert (note.anchor, note.x, note.y, note.size) == ("mm", 160, 85, 12)
+    assert len(app.display.frames) == shown_before + 1
+    assert app.display.frames[-1].convert("RGB").tobytes() != clean
+    assert events.index("stop") > len(events) - 1 - events[::-1].index("show")   # the last show is before stop
+    assert events.count("show") == 2
+
+
+def test_exit_soft_key_also_shows_closing(drawn_texts):
+    events = []
+    child = _OrderScreen(events, on_key=lambda e: EXIT)
+    app, _ = _closing_app(root=child, events=events, keyboard_events=[KeyEvent(keys.ESC)])
+    app.step()      # first frame, then the key ends the app in the same pass
+    assert any(d.text == CLOSING_TEXT for d in drawn_texts)
+    assert events.index("stop") > events.index("show")
+    assert child.stopped == [False]
+
+
+def test_closing_panel_lights_a_dark_screen():
+    events = []
+    root = _OrderScreen(events)
+    app, _ = _closing_app(root=root, events=events)
+    app.step()
+    root.wants_dark = True
+    app.step()
+    assert app.display.backlight is False
+    events.clear()
+    app.request_stop(fast=True)
+    app.step()
+    assert events[:2] == [("backlight", True), "show"]
+
+
+def test_closing_panel_shows_before_any_frame_was_drawn(drawn_texts):
+    app, events = _closing_app()
+    app.request_stop(fast=True)
+    assert app.step() is False
+    assert any(d.text == CLOSING_TEXT for d in drawn_texts)
+
+
+def test_closing_panel_failure_does_not_block_the_stop(monkeypatch):
+    import signal
+
+    monkeypatch.setattr(signal, "signal", lambda signum, handler: None)
+    events = []
+    root = _OrderScreen(events)
+    app, _ = _closing_app(root=root, events=events)
+    app.step()
+    app.display.fail_show = True
+    app.request_stop(fast=True, code=3)
+    assert app.run() == 3
+    assert root.stopped == [True]
+
+
+def test_closing_panel_never_replaces_the_clean_screenshot_frame():
+    app, _ = _closing_app()
+    app.step()
+    clean = app._last_frame.convert("RGB").tobytes()
+    app.request_stop(fast=True)
+    app.step()
+    assert app._last_frame.convert("RGB").tobytes() == clean
+
+
+def test_closing_text_follows_text_rules(drawn_texts):
+    from text_rules import assert_text_rules
+
+    app, _ = _closing_app()
+    app.step()
+    drawn_texts.clear()
+    app.request_stop(fast=True)
+    app.step()
+    assert CLOSING_TEXT == "CLOSING..." and CLOSING_TEXT.isascii()
+    assert_text_rules(list(drawn_texts))

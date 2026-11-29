@@ -1,11 +1,14 @@
 """Check a launcher entry (.desktop file) against the CardputerZero launcher's rules.
 
     python packaging/check_desktop.py FILE
+    python packaging/check_desktop.py --root DIR
 
-Prints one line per problem and exits 1 if there are any. Standard library only.
+--root checks every launcher entry in a staged package tree. Prints one line per problem and exits 1 if there are any. Standard library only.
 """
+import os
 import re
 import sys
+from pathlib import Path
 
 BARE_COMMANDS = {"bash", "sh", "python3", "vim", "vi", "nano"}
 EXEC_FORBIDDEN = set("|&;<>`$") | {chr(92), chr(10)}  # ... plus backslash and new line
@@ -59,6 +62,9 @@ def problems(text: str, applaunch_files: set[str] | None = None) -> list[str]:
     if exe:
         if _size(exe) > 512:
             found.append("Exec is longer than 512 bytes.")
+        if any(c.isspace() for c in exe):
+            found.append("Exec has arguments. With Terminal=false the launcher doesn't "
+                         "split them: point Exec at a starter script.")
         if any(c in EXEC_FORBIDDEN for c in exe):
             found.append("Exec has a shell character (| & ; < > ` $ backslash or a new line).")
         elif not exe.startswith("/") and exe not in BARE_COMMANDS:
@@ -81,12 +87,40 @@ def problems(text: str, applaunch_files: set[str] | None = None) -> list[str]:
     return found
 
 
+APPLAUNCH = "/usr/share/APPLaunch/"
+ENTRY_DIR = "usr/share/APPLaunch/applications"
+
+
+def check_root(root: Path) -> list[str]:
+    """Check every launcher entry in a staged package tree; empty means all fine."""
+    root = Path(root)
+    entries = sorted((root / ENTRY_DIR).glob("*.desktop"))
+    if not entries:
+        return [f"No launcher entry in {ENTRY_DIR}/."]
+    base = root / "usr" / "share" / "APPLaunch"
+    files = {p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()}
+    found: list[str] = []
+    for entry in entries:
+        text = entry.read_text(encoding="utf-8")
+        issues = problems(text, files)
+        m = re.search(r"^Exec=(\S+)$", text, re.M)
+        if m and m.group(1).startswith(APPLAUNCH) and os.name != "nt":
+            target = base / m.group(1)[len(APPLAUNCH):]
+            if target.is_file() and not os.access(target, os.X_OK):
+                issues.append("The Exec file is not executable.")
+        found += [f"{entry.name}: {issue}" for issue in issues]
+    return found
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print("usage: python check_desktop.py FILE")
+    if len(argv) == 3 and argv[1] == "--root":
+        issues = check_root(Path(argv[2]))
+    elif len(argv) == 2 and argv[1] != "--root":
+        with open(argv[1], encoding="utf-8") as fh:
+            issues = problems(fh.read())
+    else:
+        print("usage: python check_desktop.py FILE | --root DIR")
         return 2
-    with open(argv[1], encoding="utf-8") as fh:
-        issues = problems(fh.read())
     for issue in issues:
         print(issue)
     return 1 if issues else 0

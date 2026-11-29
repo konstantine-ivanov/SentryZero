@@ -293,19 +293,29 @@ class TestCameraScreen(Screen):
         fw, fh = frame_size
         d = ImageDraw.Draw(img)
         font = theme.font(theme.TEXT_PX)
-        status_box = self._status_box() if self.camera is not None else None
-        for p in self.detections:
+        blocked = [self._status_box()] if self.camera is not None else []
+        placed = []
+        for p in self.detections:                               # every box first, so no line cuts a label
             x1, x2 = (min(x0 + pw - 1, x0 + round(v * pw / fw)) for v in (p.x1, p.x2))
             y1, y2 = (min(y0 + ph - 1, y0 + round(v * ph / fh)) for v in (p.y1, p.y2))
             d.rectangle((x1, y1, x2, y2), outline=theme.FG)
+            placed.append((p, x1, y1))
+        for p, x1, y1 in sorted(placed, key=lambda t: -t[0].confidence):     # surest label gets the best place
             label = self._person_label(p)
             lw, lh = theme.text_width(label, theme.TEXT_PX) + 5, theme.TEXT_PX + 3
             lx = max(0, min(x1, theme.W - 1 - lw))
             ly = max(theme.TOP_H, min(y1, theme.SOFT_TOP - 1 - lh))
-            if (status_box is not None and lx <= status_box[2] and lx + lw >= status_box[0]
-                    and ly <= status_box[3] and ly + lh >= status_box[1]):
-                ly = min(status_box[3] + 1, theme.SOFT_TOP - 1 - lh)      # just below the status line
-            d.rectangle((lx, ly, lx + lw, ly + lh), fill=theme.FG)
+            while True:
+                hit = next((b for b in blocked if lx <= b[2] and lx + lw >= b[0]
+                            and ly <= b[3] and ly + lh >= b[1]), None)
+                if hit is None:
+                    break
+                ly = hit[3] + 1                                  # just below what is in the way
+            if ly + lh > theme.SOFT_TOP - 1:
+                continue                                         # no free spot: skip this label, keep its box
+            box = (lx, ly, lx + lw, ly + lh)
+            blocked.append(box)
+            d.rectangle(box, fill=theme.FG)
             d.text((lx + 3, ly), label, font=font, fill=theme.BG)
 
     def _person_label(self, p) -> str:

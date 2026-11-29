@@ -125,4 +125,4 @@ def test_default_folders_use_the_new_name():
 def test_version_is_0_6_0():
     import sentryzero
 
-    assert sentryzero.__version__ == "0.6.0"
+    assert sentryzero.__version__ == "0.7.0"

@@ -10,7 +10,7 @@ from sentryzero.clips import list_clips
 from sentryzero.ui import keys
 from sentryzero.ui.screen import EXIT, STAY, Nav, Screen, push
 from sentryzero.ui.theme import new_frame
-from sentryzero.ui.widgets import ListItem, draw_list, draw_soft_keys, draw_toast, draw_top_bar
+from sentryzero.ui.widgets import ListItem, draw_list, draw_soft_keys, draw_top_bar
 
 ITEMS = (
     ("TEST CAMERA", "Live view, nothing recorded"),
@@ -77,6 +77,9 @@ class MenuScreen(Screen):
         from sentryzero.ui.screens.help import HelpScreen
         return HelpScreen()
 
+    def overlay_text(self) -> str | None:
+        return HINT_TEXT if self.ctx.clock() < self.hint_until else None
+
     def tick(self, now: float) -> bool:
         return True   # once a second: clock, battery, Telegram state
 
@@ -84,7 +87,5 @@ class MenuScreen(Screen):
         img = new_frame()
         draw_top_bar(img, self.title, status)
         draw_list(img, self.items(), self.selected)
-        if self.ctx.clock() < self.hint_until:
-            draw_toast(img, HINT_TEXT)
         draw_soft_keys(img, ["UP", "DOWN", "OPEN", None, "EXIT"])
         return img

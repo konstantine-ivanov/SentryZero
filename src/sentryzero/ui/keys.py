@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 SOFT1, SOFT2, SOFT3, SOFT4, SOFT5 = "soft1", "soft2", "soft3", "soft4", "soft5"
 ESC, OK, UP, DOWN, LEFT, RIGHT, DEL, CHAR = "esc", "ok", "up", "down", "left", "right", "del", "char"
 HELP = "help"
+SCREENSHOT = "screenshot"
 
 # Standard Linux key codes (linux/input-event-codes.h); evdev isn't installed on PCs.
 KEY_ESC, KEY_BACKSPACE, KEY_ENTER, KEY_SPACE = 1, 14, 28, 57
@@ -30,6 +31,7 @@ KEY_LEFTSHIFT, KEY_RIGHTSHIFT, KEY_CAPSLOCK = 42, 54, 58
 KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN = 103, 105, 106, 108
 KEY_FN = 464
 KEY_H, KEY_HELP = 35, 138
+KEY_J, KEY_SYSRQ = 36, 99
 KEY_F, KEY_X, KEY_Z, KEY_C = 33, 45, 44, 46
 
 _DIGITS = {2: "1", 3: "2", 4: "3", 5: "4", 6: "5", 7: "6", 8: "7", 9: "8", 10: "9", 11: "0"}
@@ -118,6 +120,8 @@ class KeyDecoder:
     def _translate(self, code: int) -> KeyEvent | None:
         if code == KEY_HELP or (code == KEY_H and self._fn):   # the help key, or fn + H
             return KeyEvent(HELP)
+        if code == KEY_SYSRQ or (code == KEY_J and self._fn):   # the screenshot key, or fn + J
+            return KeyEvent(SCREENSHOT)
         if code in self.symbols:             # driver symbol codes win, like in the launcher
             return KeyEvent(CHAR, self.symbols[code])
         if code in _FN_ARROWS and (self._fn or not self.text_mode):

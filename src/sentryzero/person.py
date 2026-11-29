@@ -7,19 +7,17 @@ matched by shape, never by position.
 
 from __future__ import annotations
 
-import hashlib
-import os
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Protocol, Sequence
+from typing import Protocol, Sequence
 
 import cv2
 import numpy as np
 
-MODEL_URL = ("https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
-             "object_detection_nanodet/object_detection_nanodet_2022nov.onnx")
-MODEL_SHA256 = "4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186"
+# The model file's name, checksum and download live in model_file (no OpenCV); offered here too.
+from sentryzero.model_file import (  # noqa: F401
+    BUNDLED_MODEL, MODEL_FILE, MODEL_SHA256, MODEL_URL, ModelError, ensure_model)
+
 INPUT_SIZE = 416
 COCO_PERSON = 0
 
@@ -27,10 +25,6 @@ _REG_MAX = 7                      # each box side is predicted as a distribution
 _REG_BINS = _REG_MAX + 1
 _MEAN = np.array([103.53, 116.28, 123.675], np.float32)  # BGR
 _STD = np.array([57.375, 57.12, 58.395], np.float32)
-
-
-class ModelError(RuntimeError):
-    """The model file couldn't be downloaded or doesn't match its checksum."""
 
 
 @dataclass(frozen=True)
@@ -136,40 +130,6 @@ class NanoDetPersonDetector:
 
 def _to_frame(value: float, offset: int, scale: float, limit: int) -> int:
     return min(max(round((value - offset) / scale), 0), limit - 1)
-
-
-def _download(url: str, dest: Path) -> None:
-    with urllib.request.urlopen(url, timeout=60) as response, open(dest, "wb") as out:
-        while chunk := response.read(1 << 16):
-            out.write(chunk)
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        while chunk := f.read(1 << 16):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def ensure_model(path: Path, url: str = MODEL_URL, sha256: str = MODEL_SHA256,
-                 download: Callable[[str, Path], None] = _download) -> Path:
-    """Make sure the model file exists at `path` with the right checksum, downloading if needed."""
-    path = Path(path)
-    if path.exists() and _sha256(path) == sha256:
-        return path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.name + ".part")
-    try:
-        download(url, part)
-    except Exception as exc:
-        part.unlink(missing_ok=True)
-        raise ModelError(f"Couldn't download the person detection model from {url}: {exc}") from exc
-    if _sha256(part) != sha256:
-        part.unlink(missing_ok=True)
-        raise ModelError(f"Downloaded model from {url} has the wrong checksum; not using it.")
-    os.replace(part, path)
-    return path
 
 
 def draw_detections(frame_bgr: np.ndarray, detections: list[Detection]) -> np.ndarray:

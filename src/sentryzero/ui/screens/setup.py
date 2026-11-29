@@ -12,7 +12,7 @@ from sentryzero.storage import clips_bytes, existing_parent, free_bytes
 from sentryzero.ui import keys
 from sentryzero.ui.screen import POP, STAY, Nav, Screen, push
 from sentryzero.ui.theme import DIM, ORANGE, new_frame
-from sentryzero.ui.widgets import ListItem, draw_list, draw_soft_keys, draw_text_center, draw_top_bar
+from sentryzero.ui.widgets import ListItem, count_text, draw_list, draw_soft_keys, draw_text_center, draw_top_bar
 from sentryzero.ui_settings import (PERSON_STEPS, MODE_LABELS, RECORD_ON_VALUES, PREVIEW_FPS_STEPS, SCREEN_OFF_STEPS, STILL_ALIVE_STEPS,
                                   STORAGE_LIMIT_STEPS_MB, next_sensitivity, next_step)
 
@@ -160,10 +160,10 @@ class DeleteAllScreen(Screen):
         img = new_frame()
         draw_top_bar(img, self.title, status)
         if self.deleted is not None:
-            draw_text_center(img, f"DELETED {self.deleted} CLIPS", 70, 13)
+            draw_text_center(img, f"DELETED {count_text(self.deleted, 'CLIP')}", 70, 13)
         else:
             count = len(list_clips(self.ctx.settings.recording.clips_dir))
-            draw_text_center(img, f"DELETE ALL {count} CLIPS?", 55, 13)
+            draw_text_center(img, f"DELETE ALL {count_text(count, 'CLIP')}?", 55, 13)
             draw_text_center(img, "PRESS DEL AGAIN" if self.armed else "PRESS DEL TWICE", 85, 12,
                              ORANGE if self.armed else DIM)
         draw_soft_keys(img, [None, None, None, None, "BACK"])

@@ -19,7 +19,7 @@ from sentryzero.ui import keys, theme
 from sentryzero.ui.loading import LOADING_TICK_S, camera_error_text, draw_loading
 from sentryzero.ui.screen import POP, STAY, Nav, Screen, push, replace
 from sentryzero.ui.sender import NOT_READY
-from sentryzero.ui.widgets import draw_soft_keys, draw_text_center, draw_toast, draw_top_bar, fit_picture
+from sentryzero.ui.widgets import count_text, draw_soft_keys, draw_text_center, draw_toast, draw_top_bar, fit_picture
 from sentryzero.ui_settings import MODE_LABELS
 
 log = logging.getLogger(__name__)
@@ -245,7 +245,7 @@ class CctvScreen(Screen):
             if status.person_mode and status.stay_min is not None:
                 last_text = f"PERSON IN VIEW · {status.stay_min} MIN"
             lines.append(last_text)
-            lines.append(f"TODAY {status.clips_today} CLIPS · {status.alerts_today} ALERTS")
+            lines.append(f"TODAY {count_text(status.clips_today, 'CLIP')} · {count_text(status.alerts_today, 'ALERT')}")
         off_s = self._screen_off_s()
         if off_s and self._last_key_at is not None:
             left = max(0, round(off_s - (self._now - self._last_key_at)))

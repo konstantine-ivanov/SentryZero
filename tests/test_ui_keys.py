@@ -86,3 +86,26 @@ def test_h_alone_is_a_letter_while_typing():
     dec = KeyDecoder()
     dec.text_mode = True
     assert press(dec, 35) == [KeyEvent(keys.CHAR, "h")]
+
+
+def test_sysrq_is_screenshot():
+    assert press(KeyDecoder(), 99) == [KeyEvent(keys.SCREENSHOT)]
+
+
+def test_fn_j_is_screenshot():
+    dec = KeyDecoder()
+    dec.feed(keys.KEY_FN, 1)
+    assert press(dec, 36) == [KeyEvent(keys.SCREENSHOT)]
+
+
+def test_fn_j_is_screenshot_while_typing():
+    dec = KeyDecoder()
+    dec.text_mode = True
+    dec.feed(keys.KEY_FN, 1)
+    assert press(dec, 36) == [KeyEvent(keys.SCREENSHOT)]
+
+
+def test_j_alone_is_a_letter_while_typing():
+    dec = KeyDecoder()
+    dec.text_mode = True
+    assert press(dec, 36) == [KeyEvent(keys.CHAR, "j")]

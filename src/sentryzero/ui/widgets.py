@@ -8,11 +8,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageEnhance
 
 from sentryzero.ui import theme
 from sentryzero.ui.icons import ICON_PX, draw_icon
 from sentryzero.ui.status import TopStatus
+
+
+OVERLAY_DIM = 0.35      # how bright the screen stays behind a centred note
+OVERLAY_H = 34
+OVERLAY_PAD_X = 14
+
+
+def count_text(n: int, word: str) -> str:
+    """`1 CLIP`, `2 CLIPS`, `0 CLIPS`: the plural S is added unless n is exactly 1."""
+    return f"{n} {word}" if n == 1 else f"{n} {word}S"
 
 
 @dataclass(frozen=True)
@@ -46,6 +56,18 @@ def draw_toast(img: Image.Image, text: str) -> None:
     d = ImageDraw.Draw(img)
     d.rectangle((0, theme.TOAST_Y - 8, theme.W - 1, theme.SOFT_TOP - 1), fill=theme.BG)
     d.text((6, theme.TOAST_Y), text, font=theme.font(theme.TEXT_PX), fill=theme.ORANGE, anchor="lm")
+
+
+def draw_overlay(img: Image.Image, text: str) -> Image.Image:
+    """A note in the middle: the screen darkened, a dark panel with a thin orange frame, white text.
+    Draws in place and returns img."""
+    img.paste(ImageEnhance.Brightness(img).enhance(OVERLAY_DIM))
+    d = ImageDraw.Draw(img)
+    w = theme.text_width(text, theme.TEXT_PX) + 2 * OVERLAY_PAD_X
+    x0, y0 = (theme.W - w) // 2, (theme.H - OVERLAY_H) // 2
+    d.rectangle((x0, y0, x0 + w - 1, y0 + OVERLAY_H - 1), fill=theme.SEL_BG, outline=theme.ORANGE)
+    d.text((theme.W // 2, theme.H // 2), text, font=theme.font(theme.TEXT_PX), fill=theme.FG, anchor="mm")
+    return img
 
 
 def fit_picture(src_w: int, src_h: int,

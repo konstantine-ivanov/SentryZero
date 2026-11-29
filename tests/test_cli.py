@@ -204,3 +204,75 @@ def test_run_settings_takes_still_alive_from_ui_json(tmp_path):
     UiSettingsStore(tmp_path / "ui.json").save(UiSettings(still_alive_min=0, person_pct=70))
     out = run_settings(settings)
     assert out.alerts.still_alive_min == 0 and out.person == settings.person
+
+
+# --- the app command ends the process at once (Python's cleanup after camera use outlasts the launcher's 3 s) ---
+
+def _app_cfg(tmp_path):
+    cfg = tmp_path / "c.toml"
+    cfg.write_text(f'state_path = "{(tmp_path / "state.json").as_posix()}"\n')
+    return cfg
+
+
+def _quiet_start(monkeypatch):
+    import sentryzero.cli as cli
+    monkeypatch.setattr(cli, "move_old_folders", lambda *a, **k: [])
+
+
+def test_app_ends_the_process_at_once_after_a_clean_stop(tmp_path, monkeypatch):
+    import logging
+
+    import sentryzero.cli as cli
+    import sentryzero.ui.app as ui_app
+    _quiet_start(monkeypatch)
+    events = []
+    monkeypatch.setattr(ui_app, "run_app", lambda settings, store: 7)
+    monkeypatch.setattr(ui_app, "exit_note", lambda: "Exiting; still running: nothing")
+
+    class Spy(logging.Handler):
+        def emit(self, record):
+            events.append(("log", record.getMessage()))
+
+    spy = Spy()
+    logger = logging.getLogger("sentryzero.ui.app")
+    logger.addHandler(spy)
+    logger.setLevel(logging.INFO)
+    monkeypatch.setattr(cli.logging, "shutdown", lambda: events.append(("shutdown",)))
+    monkeypatch.setattr(cli, "_end_process", lambda code: events.append(("end", code)))
+    try:
+        main(["--config", str(_app_cfg(tmp_path)), "app"])
+    finally:
+        logger.removeHandler(spy)
+    assert [e for e in events if e[0] == "end"] == [("end", 7)]
+    assert events.index(("log", "Exiting; still running: nothing")) < events.index(("shutdown",)) < events.index(("end", 7))
+
+
+def test_app_exception_propagates_without_a_hard_exit(tmp_path, monkeypatch):
+    import sentryzero.cli as cli
+    import sentryzero.ui.app as ui_app
+    _quiet_start(monkeypatch)
+    ended = []
+
+    def boom(settings, store):
+        raise RuntimeError("screen broke")
+
+    monkeypatch.setattr(ui_app, "run_app", boom)
+    monkeypatch.setattr(cli, "_end_process", lambda code: ended.append(code))
+    with pytest.raises(RuntimeError):
+        main(["--config", str(_app_cfg(tmp_path)), "app"])
+    assert ended == []
+
+
+def test_other_commands_return_normally_and_never_hard_exit(tmp_path, monkeypatch):
+    import sentryzero.cli as cli
+    _quiet_start(monkeypatch)
+    ended = []
+    monkeypatch.setattr(cli, "_end_process", lambda code: ended.append(code))
+    monkeypatch.setattr(cli, "_cmd_run", lambda settings, store: 3)
+    monkeypatch.setattr(cli, "_cmd_fetch_model", lambda settings: 4)
+    monkeypatch.setattr(cli, "run_setup", lambda *a, **k: True)
+    cfg = str(_app_cfg(tmp_path))
+    assert main(["--config", cfg, "run"]) == 3
+    assert main(["--config", cfg, "fetch-model"]) == 4
+    assert main(["--config", cfg, "setup"]) == 0
+    assert ended == []

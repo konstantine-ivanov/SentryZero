@@ -47,25 +47,49 @@ def test_short_esc_never_exits_the_menu(tmp_path):
     assert m.on_key(K(keys.SOFT5)) == EXIT
 
 
-def test_short_esc_shows_the_hold_hint_for_3_seconds(tmp_path, drawn_texts):
+def test_short_esc_shows_the_hold_hint_for_3_seconds(tmp_path):
     now = [10.0]
     m = MenuScreen()
     m.enter(fake_ctx(tmp_path, clock=lambda: now[0]))
+    assert m.overlay_text() is None
     m.on_key(K(keys.ESC))
     now[0] = 12.9
-    drawn_texts.clear()
-    m.render(None)
-    toasts = [d for d in drawn_texts if d.text == HINT_TEXT]
-    assert len(toasts) == 1 and toasts[0].anchor == "lm" and toasts[0].size == 12
+    assert m.overlay_text() == HINT_TEXT
     now[0] = 13.1
+    assert m.overlay_text() is None
+    m.on_key(K(keys.ESC))                              # another ESC restarts the 3 s
+    now[0] = 16.0
+    assert m.overlay_text() == HINT_TEXT
+
+
+def test_menu_render_no_longer_draws_the_hint(tmp_path, drawn_texts):
+    m = MenuScreen()
+    m.enter(fake_ctx(tmp_path, clock=lambda: 10.0))
+    m.on_key(K(keys.ESC))
     drawn_texts.clear()
     m.render(None)
     assert not [d for d in drawn_texts if d.text == HINT_TEXT]
-    m.on_key(K(keys.ESC))                              # another ESC restarts the 3 s
-    now[0] = 16.0
+
+
+def test_menu_hint_is_a_centred_overlay(tmp_path, drawn_texts):
+    from ui_fakes import FakeKeyboard
+    from sentryzero.ui.app import App
+    from sentryzero.ui.display import MemoryDisplay
+    from sentryzero.ui import theme
+
+    now = [10.0]
+    app = App(fake_ctx(tmp_path, clock=lambda: now[0]), MenuScreen(), MemoryDisplay(),
+              FakeKeyboard([K(keys.ESC)]), status=lambda: None, clock=lambda: now[0])
     drawn_texts.clear()
-    m.render(None)
-    assert [d for d in drawn_texts if d.text == HINT_TEXT]
+    app.step()
+    (hint,) = [d for d in drawn_texts if d.text == HINT_TEXT]
+    assert (hint.anchor, hint.x, hint.y, hint.size) == ("mm", theme.W // 2, theme.H // 2, 12)
+    assert not [d for d in drawn_texts if d.y == theme.TOAST_Y]
+    now[0] = 13.1
+    app._dirty = True
+    drawn_texts.clear()
+    app.step()
+    assert not [d for d in drawn_texts if d.text == HINT_TEXT]
 
 
 def test_help_item_opens_the_help_list(tmp_path):
@@ -93,8 +117,20 @@ def test_menu_follows_text_rules(tmp_path, drawn_texts):
                     m.render(status)
                     shown = {d.text for d in drawn_texts}
                     assert {"TEST CAMERA", "START WATCH", "SETUP", "RECORDED", "HELP"} <= shown
-                    assert (HINT_TEXT in shown) == hint
+                    assert (m.overlay_text() == HINT_TEXT) == hint
                     assert_text_rules(drawn_texts)
+
+
+def test_overlay_follows_text_rules(tmp_path, drawn_texts):
+    from sentryzero.ui.widgets import draw_overlay
+
+    m = MenuScreen()
+    m.enter(fake_ctx(tmp_path, clock=lambda: 10.0))
+    m.on_key(K(keys.ESC))
+    for text in (m.overlay_text(), "SCREENSHOT SAVED", "SCREENSHOT FAILED"):
+        drawn_texts.clear()
+        draw_overlay(m.render(None), text)
+        assert_text_rules(drawn_texts)
 
 
 def test_menu_shows_telegram_state_and_clip_count(tmp_path):
@@ -272,3 +308,25 @@ def test_long_bot_name_and_chat_list_stay_on_screen(tmp_path, drawn_texts):
 def fake_ctx_threadless(ctx):
     ctx.threaded = False
     return ctx
+
+
+def test_delete_all_uses_singular_for_one_clip(tmp_path, drawn_texts):
+    for n, ask, done in ((1, "DELETE ALL 1 CLIP?", "DELETED 1 CLIP"), (2, "DELETE ALL 2 CLIPS?", "DELETED 2 CLIPS")):
+        d = DeleteAllScreen()
+        d.enter(fake_ctx(tmp_path / str(n), clips=n))
+        drawn_texts.clear()
+        d.render(None)
+        assert ask in [t.text for t in drawn_texts]
+        d.on_key(K(keys.DEL))
+        d.on_key(K(keys.DEL))
+        drawn_texts.clear()
+        d.render(None)
+        assert_text_rules(drawn_texts)
+        assert done in [t.text for t in drawn_texts]
+
+
+def test_count_text():
+    from sentryzero.ui.widgets import count_text
+    assert count_text(1, "CLIP") == "1 CLIP"
+    assert count_text(2, "CLIP") == "2 CLIPS"
+    assert count_text(0, "ALERT") == "0 ALERTS"

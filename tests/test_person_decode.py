@@ -74,6 +74,57 @@ def test_ensure_model_skips_download_when_hash_matches(tmp_path):
     assert calls == []
 
 
+def test_bundled_model_is_used_without_download(tmp_path):
+    bundled = tmp_path / "bundled.onnx"
+    bundled.write_bytes(b"ok")
+    configured = tmp_path / "cache" / "m.onnx"
+
+    def boom(url, dest):
+        raise AssertionError("must not download")
+
+    got = ensure_model(configured, sha256=hashlib.sha256(b"ok").hexdigest(), download=boom, bundled=bundled)
+    assert got == bundled
+    assert not configured.exists() and not configured.parent.exists()
+
+
+def test_configured_model_wins_over_bundled(tmp_path):
+    bundled = tmp_path / "bundled.onnx"
+    bundled.write_bytes(b"ok")
+    configured = tmp_path / "m.onnx"
+    configured.write_bytes(b"ok")
+    sha = hashlib.sha256(b"ok").hexdigest()
+    assert ensure_model(configured, sha256=sha, download=lambda u, d: 1 / 0, bundled=bundled) == configured
+
+
+def test_bundled_model_with_wrong_checksum_is_ignored(tmp_path):
+    bundled = tmp_path / "bundled.onnx"
+    bundled.write_bytes(b"corrupt")
+    configured = tmp_path / "m.onnx"
+    calls = []
+
+    def fake(url, dest):
+        calls.append(url)
+        dest.write_bytes(b"ok")
+
+    got = ensure_model(configured, sha256=hashlib.sha256(b"ok").hexdigest(), download=fake, bundled=bundled)
+    assert got == configured and calls and configured.read_bytes() == b"ok"
+
+
+def test_bundled_model_path_in_package():
+    from sentryzero.person import BUNDLED_MODEL, MODEL_FILE
+    assert MODEL_FILE == "nanodet-plus-m-1.5x-416.onnx"
+    assert BUNDLED_MODEL.parent.name == "models" and BUNDLED_MODEL.name == MODEL_FILE
+    assert BUNDLED_MODEL.parent.parent.name == "sentryzero"
+
+
+def test_person_still_offers_the_model_names():
+    # The model file helpers live in model_file (no OpenCV), so the package build can use them.
+    from sentryzero import model_file, person
+    for name in ("MODEL_URL", "MODEL_FILE", "BUNDLED_MODEL", "MODEL_SHA256", "ModelError",
+                 "ensure_model"):
+        assert getattr(person, name) is getattr(model_file, name), name
+
+
 def test_draw_detections_returns_marked_copy():
     f = np.zeros((100, 100, 3), np.uint8)
     out = draw_detections(f, [Detection(10, 10, 60, 60, 0.67)])

@@ -1,11 +1,12 @@
 from datetime import datetime
 
 import numpy as np
+from PIL import ImageDraw
 
 from sentryzero.power import PowerReading
 from sentryzero.ui import theme
 from sentryzero.ui.status import TopStatus, read_top_status
-from sentryzero.ui.widgets import ListItem, draw_list, draw_soft_keys, draw_top_bar
+from sentryzero.ui.widgets import ListItem, draw_list, draw_overlay, draw_soft_keys, draw_top_bar
 
 ST = TopStatus(True, PowerReading(82, "Discharging"), "12:05")
 
@@ -99,3 +100,17 @@ def test_cpu_load_gives_way_to_a_long_title(tmp_path):
     draw_top_bar(with_cpu, title, TopStatus(True, PowerReading(100, "Full"), "12:05", cpu_pct=100))
     draw_top_bar(without, title, TopStatus(True, PowerReading(100, "Full"), "12:05"))
     assert np.array_equal(np.asarray(with_cpu), np.asarray(without))
+
+
+def test_overlay_darkens_and_frames(drawn_texts):
+    img = theme.new_frame()
+    ImageDraw.Draw(img).rectangle((0, 0, theme.W - 1, theme.H - 1), fill=theme.FG)
+    drawn_texts.clear()
+    out = draw_overlay(img, "SCREENSHOT SAVED")
+    assert 0.30 * theme.FG[0] < out.getpixel((2, 2))[0] < 0.40 * theme.FG[0]
+    w = theme.text_width("SCREENSHOT SAVED", 12) + 28
+    x0, y0 = (theme.W - w) // 2, (theme.H - 34) // 2
+    assert out.getpixel((x0 + 5, y0)) == theme.ORANGE
+    assert out.getpixel((x0 + 3, y0 + 3)) == theme.SEL_BG
+    (t,) = drawn_texts
+    assert (t.text, t.size, t.anchor, t.x, t.y) == ("SCREENSHOT SAVED", 12, "mm", theme.W // 2, theme.H // 2)

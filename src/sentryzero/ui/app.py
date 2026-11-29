@@ -10,25 +10,31 @@ the next loop pass stops every screen with fast=True (FAST_STOP_S budget).
 
 from __future__ import annotations
 
+import faulthandler
 import logging
 import signal
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 from sentryzero.ui import keys
-from sentryzero.ui.screen import POP, Nav, Screen, push
+from sentryzero.ui.screen import POP, STAY, Nav, Screen, push
 from sentryzero.ui.theme import new_frame
-from sentryzero.ui.widgets import draw_toast
+from sentryzero.ui.widgets import draw_overlay, draw_toast
 
 log = logging.getLogger(__name__)
 
 FAST_STOP_S = 2.5     # the launcher's SIGKILL comes 3 s after SIGTERM
+STOP_WATCHDOG_S = 2.0   # if still alive this long after SIGTERM, dump every thread's stack to stderr
 KEY_POLL_S = 0.05
+SCREENSHOT_DIR = Path.home() / "Pictures" / "Screenshots"
 TOAST_S = 3.0         # how long an error note stays on screen
 COVERED_TICK_S = 1.0  # how often a covered screen that keeps watching gets tick()
 COVERED_IDLE_CLOSE_S = 60.0   # a help page over a watching screen closes after this long without a key
+CLOSING_TEXT = "CLOSING..."   # the centred panel shown once while the app stops
 
 
 @dataclass
@@ -53,8 +59,14 @@ class AppContext:
 
 class App:
     def __init__(self, ctx: AppContext, root: Screen, display, keyboard, status: Callable,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, screenshot_dir: Path | None = None,
+                 arm_watchdog: Callable[[float], None] | None = None):
         self.ctx = ctx
+        self._arm_watchdog = arm_watchdog or (
+            lambda seconds: faulthandler.dump_traceback_later(seconds, exit=False))
+        self._watchdog_armed = False
+        self._stop_signal_name = ""
+        self._finish_elapsed = 0.0
         self.display = display
         self.keyboard = keyboard
         self._status = status
@@ -71,6 +83,10 @@ class App:
         self._finished = False
         self.toast = ""          # a short note over the screen, e.g. after an error
         self._toast_until = 0.0
+        self.overlay = ""        # a note in the middle over a darkened screen, e.g. after fn+J
+        self._overlay_until = 0.0
+        self._screenshot_dir = screenshot_dir if screenshot_dir is not None else SCREENSHOT_DIR
+        self._last_frame = None  # the last picture sent to the screen, for fn+J
         ctx.show_now = self.show_now
         root.enter(ctx)
 
@@ -108,7 +124,7 @@ class App:
             self._dirty = True
             self._last_key_time = self._clock()
             try:
-                keep_going = self._apply(self._open_help(event) or self.top.on_key(event))
+                keep_going = self._apply(self._app_key(event) or self.top.on_key(event))
             except Exception as exc:
                 keep_going = self._screen_failed(exc)
             if not keep_going:
@@ -128,6 +144,9 @@ class App:
                 self._screen_failed(exc)
             if self.toast and now >= self._toast_until:
                 self.toast = ""
+                self._dirty = True
+            if self.overlay and now >= self._overlay_until:
+                self.overlay = ""
                 self._dirty = True
 
         if now - self._last_covered_tick >= COVERED_TICK_S:
@@ -159,8 +178,12 @@ class App:
             except Exception as exc:
                 self._screen_failed(exc)
                 frame = new_frame()
+            self._last_frame = frame.copy()     # without the toast and the note, for fn+J
             if self.toast:
                 draw_toast(frame, self.toast)
+            note = self.overlay or self.top.overlay_text()
+            if note:
+                draw_overlay(frame, note)
             self.display.show(frame)
             self._dirty = False
         return True
@@ -169,6 +192,31 @@ class App:
         """A help page left open over a watching screen closes by itself, so the screen can go dark."""
         return (self.top.closes_when_idle and now - self._last_key_time >= COVERED_IDLE_CLOSE_S
                 and any(screen.tick_when_covered for screen in self.stack[:-1]))
+
+    def _app_key(self, event) -> Nav | None:
+        """Keys the app itself handles before the screen: fn+H help, fn+J screenshot."""
+        if event.key == keys.SCREENSHOT:
+            if self._last_frame is not None and not self.top.wants_dark:
+                self._save_screenshot()
+                return STAY
+            return None
+        return self._open_help(event)
+
+    def _save_screenshot(self) -> None:
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        try:
+            self._screenshot_dir.mkdir(parents=True, exist_ok=True)
+            path = self._screenshot_dir / f"sentryzero_{stamp}.png"
+            n = 2
+            while path.exists():
+                path = self._screenshot_dir / f"sentryzero_{stamp}_{n}.png"
+                n += 1
+            self._last_frame.save(path, "PNG")
+            self.overlay = "SCREENSHOT SAVED"
+        except OSError:
+            log.exception("Couldn't save a screenshot")
+            self.overlay = "SCREENSHOT FAILED"
+        self._overlay_until = self._clock() + TOAST_S
 
     def _open_help(self, event) -> Nav | None:
         """fn+H: the help page for the top screen (not while it is dark, and not if it has none)."""
@@ -231,27 +279,66 @@ class App:
         except Exception:
             log.exception("%s failed", getattr(method, "__qualname__", "pause/resume"))
 
+    def _show_closing(self) -> None:
+        """Draw the "CLOSING..." panel once. It must never stop or delay the stop."""
+        try:
+            self.display.set_backlight(True)       # a dark WATCH screen shows it too
+            frame = self._last_frame.copy() if self._last_frame is not None else new_frame()
+            draw_overlay(frame, CLOSING_TEXT)      # _last_frame stays clean for screenshots
+            self.display.show(frame)
+        except Exception:
+            log.exception("Couldn't show the closing panel")
+
     def _finish(self, fast: bool) -> None:
         self._finished = True
+        began = self._clock()
+        self._show_closing()
+        if self._stop_signal_name:
+            log.info("Stop signal %s received", self._stop_signal_name)
         for screen in reversed(self.stack):
+            started = self._clock()
             try:
                 screen.stop(fast)
             except Exception:
                 log.exception("Error while stopping %s", type(screen).__name__)
+            log.info("Stopped %s in %.2f s", type(screen).__name__, self._clock() - started)
         try:
             self.display.set_backlight(True)
         except Exception:
             log.exception("Couldn't switch the backlight back on")
+        self._finish_elapsed = self._clock() - began
 
     def run(self) -> int:
         def on_stop_signal(signum, frame):
+            # Only flags here (no logging: this runs inside a signal handler).
+            if not self._watchdog_armed:
+                self._watchdog_armed = True
+                try:
+                    signal_name = signal.Signals(signum).name
+                except ValueError:
+                    signal_name = str(signum)
+                self._stop_signal_name = signal_name
+                try:
+                    self._arm_watchdog(STOP_WATCHDOG_S)
+                except Exception:
+                    pass
             self.request_stop(fast=True)
 
         signal.signal(signal.SIGTERM, on_stop_signal)
         signal.signal(signal.SIGINT, on_stop_signal)   # older launcher versions send SIGINT
         while self.step():
             pass
+        log.info("Screens stopped in %.2f s", self._finish_elapsed)
         return self.exit_code
+
+
+def exit_note(threads=None) -> str:
+    """The last line before the app returns: which non-daemon threads would keep it alive."""
+    if threads is None:
+        threads = threading.enumerate()
+    main = threading.main_thread()
+    names = [t.name for t in threads if t is not main and not t.daemon and t.is_alive()]
+    return "Exiting; still running: " + (", ".join(names) if names else "nothing")
 
 
 # How the camera is opened again in one session. Task 1's device check: a new Picamera2 each time

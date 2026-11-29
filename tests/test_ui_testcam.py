@@ -430,3 +430,46 @@ def test_test_camera_follows_text_rules(tmp_path, drawn_texts):
         s._ui = s.ctx.ui_store.load()
         s._ui.sensitivity = sens
         check(s)
+
+
+def _label_boxes(drawn_texts):
+    from text_rules import text_box
+    boxes = []
+    for d in drawn_texts:
+        if d.text.startswith("PERSON ") and "%" in d.text and "·" in d.text and d.text.endswith(("STILL", "MOVING")):
+            left, top, right, bottom = text_box(d)
+            boxes.append((d.text, left - 3, top, right + 2, bottom + 3))      # the black-on-white background box
+    return boxes
+
+
+def _overlap(a, b):
+    return a[1] <= b[3] and b[1] <= a[3] and a[2] <= b[4] and b[2] <= a[4]
+
+
+def test_labels_of_people_close_together_never_overlap(tmp_path, drawn_texts):
+    from text_rules import assert_text_rules
+    s = live(tmp_path, [Detection(300, 200, 420, 700, 0.71), Detection(420, 210, 540, 700, 0.93),
+                        Detection(560, 205, 700, 700, 0.55)])
+    drawn_texts.clear()
+    s.render(None)
+    assert_text_rules(drawn_texts)
+    boxes = _label_boxes(drawn_texts)
+    assert len(boxes) == 3
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert not _overlap(a, b), (a, b)
+    assert any(t.startswith("PERSON 93%") for t, *_ in boxes)
+
+
+def test_a_crowd_drops_labels_rather_than_overlapping(tmp_path, drawn_texts):
+    dets = [Detection(300 + 15 * i, 200, 420 + 15 * i, 700, 0.5 + 0.05 * i) for i in range(8)]
+    s = live(tmp_path, dets)
+    drawn_texts.clear()
+    img = s.render(None)
+    boxes = _label_boxes(drawn_texts)
+    assert 1 <= len(boxes) < 8
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert not _overlap(a, b), (a, b)
+    assert any(t.startswith("PERSON 85%") for t, *_ in boxes)           # the most sure one is drawn
+    assert img.getpixel((102, 120)) == theme.FG                          # the first box's left edge, mid-height

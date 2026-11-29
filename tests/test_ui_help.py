@@ -46,7 +46,7 @@ def test_help_texts_are_plain():
     for t in TOPICS:
         for s in (t.title, t.text):
             assert all(ord(c) < 0x1F000 for c in s)
-            assert "CCTV" not in s and "fn + J" not in s and "fn+J" not in s
+            assert "CCTV" not in s
 
 
 def test_help_list_opens_a_topic_and_back_closes(tmp_path):
@@ -109,3 +109,8 @@ def test_every_screen_has_a_help_page():
             assert cls.help_topic is None
         else:
             assert cls.help_topic in {t.key for t in TOPICS}, cls.__name__
+
+
+def test_keys_page_names_fn_j():
+    keys_topic = next(t for t in TOPICS if t.key == "keys")
+    assert "fn + J: save a screenshot." in keys_topic.text

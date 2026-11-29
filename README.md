@@ -11,7 +11,17 @@ So every movement is recorded, but your phone only buzzes for people.
 
 Everything runs on the CardputerZero itself: the camera, the person detection and the recording. There is no cloud service and no account to create, apart from your own Telegram bot.
 
-> **Status:** early version (0.6.0). For now you install it from this repository (see below). A package for the CardputerZero Store is on the way.
+> **Status:** early version (0.7.0). You can install it from the CardputerZero Store, or from this repository (see below).
+
+## Screenshots
+
+These are taken on the device with fn + J, at the screen's real size (320 × 170).
+
+| | |
+|---|---|
+| ![The menu](store/screenshots/1-menu.png)<br>The menu | ![Test camera with a person box](store/screenshots/2-test-camera.png)<br>Test camera, with a person found |
+| ![Start watch while watching](store/screenshots/3-start-watch.png)<br>Start watch, while watching | ![Setup](store/screenshots/4-setup.png)<br>Setup |
+| ![Recorded clips](store/screenshots/5-recorded.png)<br>Recorded clips | |
 
 ## What it does
 
@@ -33,14 +43,30 @@ Everything runs on the CardputerZero itself: the camera, the person detection an
 - Wi-Fi with internet access, for the Telegram alerts.
 - Telegram on your phone.
 
-## Install on the CardputerZero
+## Install from the Store
+
+1. Open the **Store** app on the CardputerZero.
+2. Find **SentryZero** and install it.
+3. SentryZero now appears in the launcher, with its icon.
+
+It only watches while it is open. Nothing runs in the background.
+
+**Removing it:** uninstall SentryZero in the Store app. This keeps your settings, your phone pairing and your clips, so you lose nothing if you install it again later. They are in these folders:
+
+- `~/.config/sentryzero`: settings and pairing;
+- `~/Videos/SentryZero`: your clips;
+- `~/.cache/sentryzero`: the person detection model, but only if it had to be downloaded. The Store version brings its own copy, so this folder may not exist.
+
+Delete these folders yourself if you want them gone too.
+
+## Install from source (developers)
 
 Run these commands in the device's terminal or over SSH.
 
 The CardputerZero's system already has everything SentryZero needs (the camera library, OpenCV and the video tools), so nothing big gets downloaded.
 
 ```bash
-git clone https://github.com/OWNER/sentryzero ~/sentryzero
+git clone https://github.com/konstantine-ivanov/SentryZero ~/sentryzero
 cd ~/sentryzero
 python3 -m venv --system-site-packages .venv   # lets the app use the system's camera library
 .venv/bin/pip install --no-deps -e .
@@ -96,6 +122,7 @@ The code works once, and expires after 10 minutes or 5 wrong tries. To add anoth
 | **OK** | Open the selected item |
 | **ESC** | Back. In the menu it shows `HOLD ESC 3 S TO EXIT`. Hold ESC for 3 seconds to close the app from anywhere |
 | **fn + H** | Help for the screen you are on (fn + H or BACK closes it) |
+| **fn + J** | Save a screenshot to `~/Pictures/Screenshots` |
 | **del** | Delete (press twice) in Recorded and Storage |
 
 The top bar on every screen shows the CPU load, Wi-Fi, battery and time.
@@ -300,10 +327,6 @@ sentryzero run          # watches until you press Ctrl+C
 
 ## Roadmap
 
-### Being built now, before the first Store release
-
-- **The CardputerZero Store package:** install from the Store instead of these commands.
-
 ### Next (the order isn't fixed yet)
 
 - **Live view on your phone,** without stopping the recording or the person check.
@@ -341,6 +364,17 @@ python -m pytest
 The model tests download about 4 MB once.
 
 `python packaging/check_desktop.py <file>` checks a launcher entry against the CardputerZero launcher's rules.
+
+### Building the Store package
+
+On the CardputerZero, run `sh packaging/build-deb.sh`. It builds a test package in `dist/` and runs all the Store checks. It never needs sudo.
+
+`sh packaging/build-deb.sh --release` builds the real package. It refuses to build until the publisher details are filled in:
+
+- in `app-builder.json`: `store.summary`, `store.description`, `author.display_name` and the top-level `description`;
+- in `packaging/build_deb.py`: the `MAINTAINER` line at the top, as `Name <email>`.
+
+The Store icon, `store/icon.png`, is `render_icon(256)` from `sentryzero.ui.icon`.
 
 ## License
 

@@ -118,3 +118,18 @@ def test_top_bar_title_and_status_follow_the_rules(drawn_texts):
                  TopStatus(True, PowerReading(100, "Full"), "23:59", cpu_pct=100))
     assert len(drawn_texts) == 4
     assert_text_rules(drawn_texts)
+
+
+def test_a_centred_overlay_covers_earlier_texts():
+    note = Drawn("SCREENSHOT SAVED", 12, theme.W // 2, theme.H // 2, "mm", None)
+    assert_text_rules([Drawn("OLD", 12, theme.W // 2 - 20, theme.H // 2 - 6, "la", None), note])
+
+
+def test_rules_still_catch_overlap_without_an_overlay():
+    a = Drawn("ONE", 12, 100, 80, "la", None)
+    b = Drawn("TWO", 12, 105, 82, "la", None)
+    with pytest.raises(AssertionError, match="overlap"):
+        assert_text_rules([a, b])
+    off = Drawn("MID", 12, theme.W // 2 + 1, theme.H // 2, "mm", None)    # not exactly the centre: no cover
+    with pytest.raises(AssertionError, match="overlap"):
+        assert_text_rules([Drawn("OLD", 12, theme.W // 2 - 20, theme.H // 2 - 6, "la", None), off])

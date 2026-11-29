@@ -66,6 +66,10 @@ class Screen:
         """Periodic update. Return True when the screen needs redrawing."""
         return False
 
+    def overlay_text(self) -> str | None:
+        """A short note the app shows in the middle over a darkened screen, or None."""
+        return None
+
     def render(self, status: "TopStatus | None") -> Image.Image:
         img = new_frame()
         draw_top_bar(img, self.title, status)

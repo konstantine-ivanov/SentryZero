@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import signal
+import sys
 import time
 from pathlib import Path
 from typing import Callable
@@ -281,6 +283,24 @@ def configure_logging(verbose: bool) -> None:
     logging.getLogger("urllib3").setLevel(logging.WARNING)
 
 
+# Why the screen app ends the process by hand: Python's own cleanup after the camera
+# library was used takes 2 s or more, while the launcher kills the app 3 s after
+# SIGTERM. By the time run_app returns, every screen has stopped, clips are finished
+# and state is saved; skipping the cleanup only skips freeing memory that the OS
+# frees anyway. Tests replace _end_process.
+_end_process = os._exit
+
+
+def _end_now(code: int) -> None:
+    logging.shutdown()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    _end_process(code)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sentryzero", description="SentryZero backup security camera")
     parser.add_argument("--version", action="version", version=f"sentryzero {__version__}")
@@ -308,8 +328,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run":
             return _cmd_run(settings, store)
         if args.command == "app":
-            from sentryzero.ui.app import run_app
-            return run_app(settings, store)
+            from sentryzero.ui.app import exit_note, run_app
+            code = run_app(settings, store)
+            logging.getLogger("sentryzero.ui.app").info(exit_note())
+            _end_now(code)
+            return code  # only reached when _end_process is replaced (tests)
         if args.command == "fetch-model":
             return _cmd_fetch_model(settings)
         return _cmd_benchmark(settings, args.image, args.runs)

@@ -130,7 +130,7 @@ def _fold(old: Path, new: Path, clips: bool, lines: list[str], keep: tuple[Path,
             count, _ = _merge(old, new)
             shutil.rmtree(old)
             if clips:
-                lines.append(f"Merged {count} clips from {old} into {new}; removed {old}")
+                lines.append(f"Merged {count} {'clip' if count == 1 else 'clips'} from {old} into {new}; removed {old}")
             else:
                 lines.append(f"Removed old {old} (the new {new} is in use)")
         return True

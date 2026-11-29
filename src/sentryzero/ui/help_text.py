@@ -44,6 +44,7 @@ TOPICS: tuple[HelpTopic, ...] = (
         "OK: open. ESC: back.",
         "Hold ESC for 3 s to close the app.",
         "fn + H: help for the screen you are on.",
+        "fn + J: save a screenshot.",
         "del: delete (press twice).",
     ))),
     HelpTopic("telegram", "TELEGRAM COMMANDS", "\n".join((
